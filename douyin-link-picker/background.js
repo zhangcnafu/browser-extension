@@ -1,0 +1,50 @@
+'use strict';
+const KEY = 'selectedUrls';
+let queue = Promise.resolve();
+
+function canonical(raw) {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' || url.hostname !== 'www.douyin.com') return null;
+    const match = url.pathname.match(/^\/(video|note)\/(\d+)\/?$/);
+    return match ? `https://www.douyin.com/${match[1]}/${match[2]}` : null;
+  } catch { return null; }
+}
+
+async function handle(message) {
+  const stored = (await chrome.storage.local.get(KEY))[KEY];
+  const urls = [...new Set((Array.isArray(stored) ? stored : []).map(canonical).filter(Boolean))];
+  if (message.action === 'get') return { urls };
+  if (message.action === 'toggle') {
+    const url = canonical(message.url);
+    if (!url) throw new Error('无法识别作品链接');
+    const index = urls.indexOf(url);
+    if (index < 0) urls.push(url); else urls.splice(index, 1);
+  } else if (message.action === 'clear') {
+    urls.length = 0;
+  } else if (message.action === 'export') {
+    if (!urls.length) throw new Error('请先勾选作品');
+    const now = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const downloadId = await chrome.downloads.download({
+      url: 'data:text/plain;charset=utf-8,' + encodeURIComponent(urls.join('\r\n') + '\r\n'),
+      filename: `douyin_urls_${stamp}.txt`,
+      saveAs: true,
+      conflictAction: 'uniquify'
+    });
+    return { urls, downloadId };
+  } else throw new Error('未知操作');
+  await chrome.storage.local.set({ [KEY]: urls });
+  return { urls };
+}
+
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (sender.id !== chrome.runtime.id || !sender.tab?.url?.startsWith('https://www.douyin.com/')) return;
+  if (!message || !['get','toggle','clear','export'].includes(message.action)) return;
+  // Serialize all tabs' writes to prevent rapid selections from overwriting each other.
+  const task = queue.then(() => handle(message));
+  queue = task.catch(() => {});
+  task.then(result => respond({ ok: true, ...result }), error => respond({ ok: false, error: error.message }));
+  return true;
+});

@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "抖音喜欢 · 勾选导出链接",
+  "version": "1.0.0",
+  "description": "在抖音网页版喜欢列表勾选作品，将纯 URL 列表导出为 TXT。选择仅保存在本机。",
+  "permissions": ["storage", "downloads"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{
+    "matches": ["https://www.douyin.com/*"],
+    "js": ["content.js"],
+    "run_at": "document_idle"
+  }]
+}

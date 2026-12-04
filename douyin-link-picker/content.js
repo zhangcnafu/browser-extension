@@ -1,0 +1,130 @@
+(() => {
+  'use strict';
+  let selected = new Set();
+  let ready = false;
+  let pending = false;
+  let scheduled = false;
+  let count = 0;
+  const cards = new Map();
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:2147483646;display:none';
+  const shadow = host.attachShadow({ mode: 'open' });
+  shadow.innerHTML = `<style>
+    :host{font:14px/1.5 system-ui,sans-serif;color:#fff;color-scheme:dark}
+    section{width:252px;background:#202127;border:1px solid #555762;border-radius:14px;padding:16px;box-shadow:0 8px 32px #0008}
+    strong{font-size:16px} p{margin:7px 0;color:#c6c7cf;font-size:12px}
+    button{font:inherit;border:0;border-radius:8px;padding:9px 12px;cursor:pointer;color:#fff;background:#444650}
+    button:focus-visible{outline:3px solid #77cfff;outline-offset:2px}
+    button:disabled{opacity:.45;cursor:default} #save{background:#d92c56;flex:1}
+    .row{display:flex;gap:8px;margin-top:12px} #status{min-height:18px;margin-bottom:0;overflow-wrap:anywhere}
+  </style><section aria-label="抖音链接导出"><strong>勾选导出链接</strong>
+    <p id="count" aria-live="polite"></p><p>勾选卡片右下角，再保存为 TXT。<br>向下滚动可加载更多作品，勾选自动保留。</p>
+    <div class="row"><button id="save" disabled>保存链接</button><button id="clear" disabled>清空</button></div>
+    <p id="status" role="status"></p></section>`;
+  document.documentElement.append(host);
+  const countEl = shadow.getElementById('count');
+  const save = shadow.getElementById('save');
+  const clear = shadow.getElementById('clear');
+  const status = shadow.getElementById('status');
+
+  function isLikePage() {
+    return location.pathname.startsWith('/user/') && document.getElementById('semiTablike')?.getAttribute('aria-selected') === 'true';
+  }
+  function canonical(anchor) {
+    try {
+      const u = new URL(anchor.getAttribute('href'), location.href);
+      const m = u.pathname.match(/^\/(video|note)\/(\d+)\/?$/);
+      return u.hostname === 'www.douyin.com' && m ? `https://www.douyin.com/${m[1]}/${m[2]}` : null;
+    } catch { return null; }
+  }
+  function render() {
+    countEl.textContent = `已选 ${selected.size} 条 · 当前已加载 ${count} 条`;
+    save.disabled = clear.disabled = !ready || pending || !selected.size;
+    for (const item of cards.values()) {
+      const checked = selected.has(item.url);
+      item.button.setAttribute('aria-checked', String(checked));
+      item.button.textContent = checked ? '☑ 已选' : '☐ 选择';
+      item.button.disabled = !ready || pending;
+    }
+  }
+  async function request(action, url) {
+    const result = await chrome.runtime.sendMessage({ action, url });
+    if (!result?.ok) throw new Error(result?.error || '扩展未响应，请刷新网页');
+    selected = new Set(result.urls);
+    render();
+    return result;
+  }
+  async function act(action, url) {
+    if (pending) return;
+    pending = true;
+    status.textContent = '';
+    render();
+    try {
+      await request(action, url);
+      if (action === 'export') status.textContent = '已发起保存；请在保存窗口确认。勾选保留。';
+    } catch (error) {
+      status.textContent = /context invalidated/i.test(error.message) ? '扩展已更新，请刷新抖音网页。' : error.message;
+    } finally { pending = false; render(); }
+  }
+  save.addEventListener('click', () => act('export'));
+  clear.addEventListener('click', () => {
+    if (confirm(`清空已勾选的 ${selected.size} 条链接？已导出的文件不受影响。`)) act('clear');
+  });
+  function scan() {
+    scheduled = false;
+    const active = isLikePage();
+    host.style.display = active ? 'block' : 'none';
+    for (const [li, item] of cards) {
+      if (!active || !li.isConnected || !li.contains(item.anchor) || canonical(item.anchor) !== item.url) {
+        item.host.remove();
+        if (item.changedPosition) li.style.position = item.oldPosition;
+        cards.delete(li);
+      }
+    }
+    if (!active) return;
+    const seen = new Set();
+    // Only list cards containing a cover image; footer recommendations are excluded.
+    for (const anchor of document.querySelectorAll('li a[href]')) {
+      const url = canonical(anchor);
+      const li = anchor.closest('li');
+      if (!url || !anchor.querySelector('img') || !li) continue;
+      seen.add(url);
+      if (cards.has(li)) continue;
+      const box = document.createElement('div');
+      box.style.cssText = 'position:absolute;right:10px;bottom:10px;z-index:100;line-height:1;';
+      const root = box.attachShadow({ mode: 'open' });
+      root.innerHTML = `<style>
+        button{font:600 14px/1 system-ui,sans-serif;color:white;background:#191b23ee;border:2px solid #eee;border-radius:7px;min-height:36px;padding:8px 10px;cursor:pointer;box-shadow:0 2px 8px #0008}
+        button[aria-checked=true]{background:#cb244c;border-color:#ffb4c7}
+        button:focus-visible{outline:3px solid #77cfff;outline-offset:2px} button:disabled{opacity:.6}
+      </style><button type="button" role="checkbox" aria-checked="false">☐ 选择</button>`;
+      const button = root.querySelector('button');
+      const title = anchor.querySelector('img')?.alt || '此作品';
+      button.setAttribute('aria-label', `导出链接：${title.slice(0,100)}`);
+      // Sibling of the site's anchor: selecting does not open the video.
+      box.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); });
+      button.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); act('toggle', url); });
+      const oldPosition = li.style.position;
+      const changedPosition = getComputedStyle(li).position === 'static';
+      if (changedPosition) li.style.position = 'relative';
+      li.append(box);
+      cards.set(li, { anchor, url, host: box, button, oldPosition, changedPosition });
+    }
+    count = seen.size;
+    render();
+  }
+  function schedule() {
+    if (!scheduled) { scheduled = true; setTimeout(scan, 180); }
+  }
+  new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected','href'] });
+  // Also catches SPA history changes with no relevant DOM mutations.
+  setInterval(schedule, 1500);
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.selectedUrls) {
+      selected = new Set(changes.selectedUrls.newValue || []);
+      render();
+    }
+  });
+  request('get').then(() => { ready = true; render(); }).catch(error => { status.textContent = error.message; });
+  scan();
+})();
