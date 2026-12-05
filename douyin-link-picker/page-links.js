@@ -30,12 +30,20 @@
     const li = anchor.closest('li');
     for (let element = anchor; element; element = element.parentElement) {
       for (const key of Object.keys(element)) {
-        let props;
-        if (key.startsWith('__reactProps$')) props = element[key];
-        if (key.startsWith('__reactFiber$')) props = element[key]?.memoizedProps;
-        if (props) {
-          const url = workFromProps(props);
+        if (key.startsWith('__reactProps$')) {
+          const url = workFromProps(element[key]);
           if (url) return url;
+        }
+        if (key.startsWith('__reactFiber$')) {
+          // DOM-node props contain only markup. The card's work record lives
+          // on the enclosing React component, not necessarily a DOM ancestor.
+          let fiber = element[key];
+          for (let level = 0; fiber && level < 12; level++, fiber = fiber.return) {
+            // Stop at the enclosing list; never borrow another card's record.
+            if (fiber.stateNode instanceof Element && fiber.stateNode !== li && fiber.stateNode.contains(li) && fiber.stateNode !== element) break;
+            const url = workFromProps(fiber.memoizedProps);
+            if (url) return url;
+          }
         }
       }
       if (element === li) break;
@@ -43,10 +51,18 @@
     return null;
   }
   let scheduled = false;
+  function hasWorkHref(anchor) {
+    const raw = anchor.getAttribute('href');
+    if (!raw) return false;
+    try {
+      const url = new URL(raw, location.href);
+      return url.protocol === 'https:' && url.hostname === 'www.douyin.com' && /^\/(video|note)\/\d+\/?$/.test(url.pathname);
+    } catch { return false; }
+  }
   function scan() {
     scheduled = false;
     for (const anchor of document.querySelectorAll('li a')) {
-      if (anchor.getAttribute('href') || !anchor.querySelector('img')) {
+      if (hasWorkHref(anchor) || !anchor.querySelector('img')) {
         if (anchor.hasAttribute('data-dlp-url')) anchor.removeAttribute('data-dlp-url');
         continue;
       }
@@ -57,7 +73,7 @@
     }
   }
   function schedule() { if (!scheduled) { scheduled = true; setTimeout(scan, 200); } }
-  new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+  new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
   setInterval(schedule, 1500);
   scan();
 })();

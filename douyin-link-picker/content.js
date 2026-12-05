@@ -34,13 +34,15 @@
       document.getElementById(id)?.getAttribute('aria-selected') === 'true');
   }
   function canonical(anchor) {
-    try {
-      const raw = anchor.getAttribute('href') || anchor.getAttribute('data-dlp-url');
-      if (!raw) return null;
-      const u = new URL(raw, location.href);
-      const m = u.pathname.match(/^\/(video|note)\/(\d+)\/?$/);
-      return u.hostname === 'www.douyin.com' && m ? `https://www.douyin.com/${m[1]}/${m[2]}` : null;
-    } catch { return null; }
+    for (const raw of [anchor.getAttribute('href'), anchor.getAttribute('data-dlp-url')]) {
+      if (!raw) continue;
+      try {
+        const u = new URL(raw, location.href);
+        const m = u.pathname.match(/^\/(video|note)\/(\d+)\/?$/);
+        if (u.protocol === 'https:' && u.hostname === 'www.douyin.com' && m) return `https://www.douyin.com/${m[1]}/${m[2]}`;
+      } catch { /* Try the adapter's URL when the site's href is invalid. */ }
+    }
+    return null;
   }
   function render() {
     countEl.textContent = `已选 ${selected.size} 条 · 当前已加载 ${count} 条`;
@@ -82,7 +84,7 @@
       !!document.querySelector('#relatedVideoCard #semiTabauthor_card[aria-selected="true"]');
     host.style.display = active ? 'block' : 'none';
     for (const [li, item] of cards) {
-      if (!active || !li.isConnected || !li.contains(item.anchor) || !isSupportedCard(item.anchor) || canonical(item.anchor) !== item.url) {
+      if (!active || !li.isConnected || !li.contains(item.host) || !li.contains(item.anchor) || !isSupportedCard(item.anchor) || canonical(item.anchor) !== item.url) {
         item.host.remove();
         if (item.changedPosition) li.style.position = item.oldPosition;
         cards.delete(li);
