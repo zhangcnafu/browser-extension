@@ -27,12 +27,17 @@
   const clear = shadow.getElementById('clear');
   const status = shadow.getElementById('status');
 
-  function isLikePage() {
-    return location.pathname.startsWith('/user/') && document.getElementById('semiTablike')?.getAttribute('aria-selected') === 'true';
+  function isSupportedCard(anchor) {
+    const side = anchor.closest('#relatedVideoCard');
+    if (side) return side.querySelector('#semiTabauthor_card')?.getAttribute('aria-selected') === 'true';
+    return location.pathname.startsWith('/user/') && ['semiTablike', 'semiTabpost'].some(id =>
+      document.getElementById(id)?.getAttribute('aria-selected') === 'true');
   }
   function canonical(anchor) {
     try {
-      const u = new URL(anchor.getAttribute('href'), location.href);
+      const raw = anchor.getAttribute('href') || anchor.getAttribute('data-dlp-url');
+      if (!raw) return null;
+      const u = new URL(raw, location.href);
       const m = u.pathname.match(/^\/(video|note)\/(\d+)\/?$/);
       return u.hostname === 'www.douyin.com' && m ? `https://www.douyin.com/${m[1]}/${m[2]}` : null;
     } catch { return null; }
@@ -72,10 +77,12 @@
   });
   function scan() {
     scheduled = false;
-    const active = isLikePage();
+    const active = (location.pathname.startsWith('/user/') && ['semiTablike', 'semiTabpost'].some(id =>
+      document.getElementById(id)?.getAttribute('aria-selected') === 'true')) ||
+      !!document.querySelector('#relatedVideoCard #semiTabauthor_card[aria-selected="true"]');
     host.style.display = active ? 'block' : 'none';
     for (const [li, item] of cards) {
-      if (!active || !li.isConnected || !li.contains(item.anchor) || canonical(item.anchor) !== item.url) {
+      if (!active || !li.isConnected || !li.contains(item.anchor) || !isSupportedCard(item.anchor) || canonical(item.anchor) !== item.url) {
         item.host.remove();
         if (item.changedPosition) li.style.position = item.oldPosition;
         cards.delete(li);
@@ -84,10 +91,10 @@
     if (!active) return;
     const seen = new Set();
     // Only list cards containing a cover image; footer recommendations are excluded.
-    for (const anchor of document.querySelectorAll('li a[href]')) {
+    for (const anchor of document.querySelectorAll('li a')) {
       const url = canonical(anchor);
       const li = anchor.closest('li');
-      if (!url || !anchor.querySelector('img') || !li) continue;
+      if (!url || !anchor.querySelector('img') || !li || !isSupportedCard(anchor)) continue;
       seen.add(url);
       if (cards.has(li)) continue;
       const box = document.createElement('div');
@@ -116,7 +123,7 @@
   function schedule() {
     if (!scheduled) { scheduled = true; setTimeout(scan, 180); }
   }
-  new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected','href'] });
+  new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected','href','data-dlp-url'] });
   // Also catches SPA history changes with no relevant DOM mutations.
   setInterval(schedule, 1500);
   chrome.storage.onChanged.addListener((changes, area) => {
