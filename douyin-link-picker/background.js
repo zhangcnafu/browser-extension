@@ -24,11 +24,15 @@ async function handle(message) {
     urls.length = 0;
   } else if (message.action === 'export') {
     if (!urls.length) throw new Error('请先勾选作品');
+    const exportUrls = [
+      ...urls.filter(url => url.startsWith('https://www.douyin.com/video/')),
+      ...urls.filter(url => url.startsWith('https://www.douyin.com/note/'))
+    ];
     const now = new Date();
     const pad = n => String(n).padStart(2, '0');
     const stamp = `${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
     const downloadId = await chrome.downloads.download({
-      url: 'data:text/plain;charset=utf-8,' + encodeURIComponent(urls.join('\r\n') + '\r\n'),
+      url: 'data:text/plain;charset=utf-8,' + encodeURIComponent(exportUrls.join('\r\n') + '\r\n'),
       filename: `douyin_urls_${stamp}.txt`,
       saveAs: true,
       conflictAction: 'uniquify'
