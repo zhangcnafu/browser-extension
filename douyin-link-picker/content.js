@@ -17,19 +17,60 @@
     button:focus-visible{outline:3px solid #77cfff;outline-offset:2px}
     button:disabled{opacity:.45;cursor:default} #save{background:#d92c56;flex:1}
     .row{display:flex;gap:8px;margin-top:12px} #status{min-height:18px;margin-bottom:0;overflow-wrap:anywhere}
-  </style><section aria-label="抖音链接导出"><strong>勾选导出链接</strong>
+    header{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:move;touch-action:none;user-select:none}
+    #fold{padding:4px 8px;font-size:12px} section.folded .details{display:none} section.folded{width:190px}
+    #all{width:100%;margin-top:10px}
+  </style><section aria-label="抖音链接导出"><header><strong>勾选导出链接</strong><button id="fold" aria-expanded="true">收起</button></header><div class="details">
     <p id="count" aria-live="polite"></p><p>勾选卡片右下角，再保存为 TXT。<br>向下滚动可加载更多作品，勾选自动保留。</p>
+    <button id="all" hidden disabled>全选合集（已加载）</button>
     <div class="row"><button id="save" disabled>保存链接</button><button id="clear" disabled>清空</button></div>
-    <p id="status" role="status"></p></section>`;
+    <p id="status" role="status"></p></div></section>`;
   document.documentElement.append(host);
   const countEl = shadow.getElementById('count');
   const save = shadow.getElementById('save');
   const clear = shadow.getElementById('clear');
   const status = shadow.getElementById('status');
+  const all = shadow.getElementById('all');
+  const fold = shadow.getElementById('fold');
+  function clampPanel() {
+    const r = host.getBoundingClientRect();
+    host.style.left = Math.max(0, Math.min(r.left, innerWidth - r.width)) + 'px';
+    host.style.top = Math.max(0, Math.min(r.top, innerHeight - r.height)) + 'px';
+    host.style.right = host.style.bottom = 'auto';
+  }
+  fold.addEventListener('click', () => {
+    const collapsed = shadow.querySelector('section').classList.toggle('folded');
+    fold.textContent = collapsed ? '展开' : '收起';
+    fold.setAttribute('aria-expanded', String(!collapsed));
+    clampPanel();
+  });
+  let drag;
+  const header = shadow.querySelector('header');
+  header.addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;
+    const r = host.getBoundingClientRect();
+    drag = { x: e.clientX - r.left, y: e.clientY - r.top };
+    header.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  header.addEventListener('pointermove', e => {
+    if (!drag) return;
+    host.style.left = e.clientX - drag.x + 'px';
+    host.style.top = e.clientY - drag.y + 'px';
+    host.style.right = host.style.bottom = 'auto';
+    clampPanel();
+  });
+  header.addEventListener('pointerup', () => { drag = null; });
+  header.addEventListener('pointercancel', () => { drag = null; });
+  window.addEventListener('resize', () => { if (host.style.display !== 'none') clampPanel(); });
+  function isCollection(anchor) {
+    return !!anchor.closest('#relatedVideoCard')?.querySelector('#semiTabplaylet_card[aria-selected="true"]') && anchor.matches('.j9Zv9R16');
+  }
+  all.addEventListener('click', () => act('selectMany', [...cards.values()].filter(item => isCollection(item.anchor)).map(item => item.url)));
 
   function isSupportedCard(anchor) {
     const side = anchor.closest('#relatedVideoCard');
-    if (side) return side.querySelector('#semiTabauthor_card')?.getAttribute('aria-selected') === 'true';
+    if (side) return isCollection(anchor) || (side.querySelector('#semiTabauthor_card')?.getAttribute('aria-selected') === 'true' && !anchor.matches('.j9Zv9R16'));
     return location.pathname.startsWith('/user/') && ['semiTablike', 'semiTabpost'].some(id =>
       document.getElementById(id)?.getAttribute('aria-selected') === 'true');
   }
@@ -47,6 +88,10 @@
   function render() {
     countEl.textContent = `已选 ${selected.size} 条 · 当前已加载 ${count} 条`;
     save.disabled = clear.disabled = !ready || pending || !selected.size;
+    const collectionCount = [...cards.values()].filter(item => isCollection(item.anchor)).length;
+    all.hidden = !collectionCount;
+    all.disabled = !ready || pending;
+    all.textContent = `全选合集（已加载 ${collectionCount} 集）`;
     for (const item of cards.values()) {
       const checked = selected.has(item.url);
       item.button.setAttribute('aria-checked', String(checked));
@@ -55,7 +100,7 @@
     }
   }
   async function request(action, url) {
-    const result = await chrome.runtime.sendMessage({ action, url });
+    const result = await chrome.runtime.sendMessage(action === 'selectMany' ? { action, urls: url } : { action, url });
     if (!result?.ok) throw new Error(result?.error || '扩展未响应，请刷新网页');
     selected = new Set(result.urls);
     render();
@@ -68,6 +113,7 @@
     render();
     try {
       await request(action, url);
+      if (action === 'selectMany') status.textContent = '已勾选当前加载的合集分集；滚动加载更多后可再次全选。';
       if (action === 'export') status.textContent = '已发起保存；请在保存窗口确认。勾选保留。';
     } catch (error) {
       status.textContent = /context invalidated/i.test(error.message) ? '扩展已更新，请刷新抖音网页。' : error.message;
@@ -81,7 +127,7 @@
     scheduled = false;
     const active = (location.pathname.startsWith('/user/') && ['semiTablike', 'semiTabpost'].some(id =>
       document.getElementById(id)?.getAttribute('aria-selected') === 'true')) ||
-      !!document.querySelector('#relatedVideoCard #semiTabauthor_card[aria-selected="true"]');
+      !!document.querySelector('#relatedVideoCard #semiTabauthor_card[aria-selected="true"], #relatedVideoCard #semiTabplaylet_card[aria-selected="true"]');
     host.style.display = active ? 'block' : 'none';
     for (const [li, item] of cards) {
       if (!active || !li.isConnected || !li.contains(item.host) || !li.contains(item.anchor) || !isSupportedCard(item.anchor) || canonical(item.anchor) !== item.url) {
@@ -93,9 +139,9 @@
     if (!active) return;
     const seen = new Set();
     // Only list cards containing a cover image; footer recommendations are excluded.
-    for (const anchor of document.querySelectorAll('li a')) {
+    for (const anchor of document.querySelectorAll('li a, #relatedVideoCard .j9Zv9R16')) {
       const url = canonical(anchor);
-      const li = anchor.closest('li');
+      const li = anchor.closest('li') || anchor.closest('.j9Zv9R16');
       if (!url || !anchor.querySelector('img') || !li || !isSupportedCard(anchor)) continue;
       seen.add(url);
       if (cards.has(li)) continue;

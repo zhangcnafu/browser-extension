@@ -27,7 +27,7 @@
     return null;
   }
   function extract(anchor) {
-    const li = anchor.closest('li');
+    const li = anchor.closest('li') || anchor.closest('.j9Zv9R16');
     for (let element = anchor; element; element = element.parentElement) {
       for (const key of Object.keys(element)) {
         if (key.startsWith('__reactProps$')) {
@@ -61,7 +61,7 @@
   }
   function scan() {
     scheduled = false;
-    for (const anchor of document.querySelectorAll('li a')) {
+    for (const anchor of document.querySelectorAll('li a, #relatedVideoCard .j9Zv9R16')) {
       if (hasWorkHref(anchor) || !anchor.querySelector('img')) {
         if (anchor.hasAttribute('data-dlp-url')) anchor.removeAttribute('data-dlp-url');
         continue;

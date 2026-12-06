@@ -20,6 +20,11 @@ async function handle(message) {
     if (!url) throw new Error('无法识别作品链接');
     const index = urls.indexOf(url);
     if (index < 0) urls.push(url); else urls.splice(index, 1);
+  } else if (message.action === 'selectMany') {
+    for (const raw of Array.isArray(message.urls) ? message.urls : []) {
+      const url = canonical(raw);
+      if (url && !urls.includes(url)) urls.push(url);
+    }
   } else if (message.action === 'clear') {
     urls.length = 0;
   } else if (message.action === 'export') {
@@ -45,7 +50,7 @@ async function handle(message) {
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id || !sender.tab?.url?.startsWith('https://www.douyin.com/')) return;
-  if (!message || !['get','toggle','clear','export'].includes(message.action)) return;
+  if (!message || !['get','toggle','selectMany','clear','export'].includes(message.action)) return;
   // Serialize all tabs' writes to prevent rapid selections from overwriting each other.
   const task = queue.then(() => handle(message));
   queue = task.catch(() => {});
