@@ -114,7 +114,7 @@
     try {
       await request(action, url);
       if (action === 'selectMany') status.textContent = '已勾选当前加载的合集分集；滚动加载更多后可再次全选。';
-      if (action === 'export') status.textContent = '已发起保存；请在保存窗口确认。勾选保留。';
+      if (action === 'export') status.textContent = '已发起保存；保存成功后自动取消本批勾选，取消或失败则保留。';
     } catch (error) {
       status.textContent = /context invalidated/i.test(error.message) ? '扩展已更新，请刷新抖音网页。' : error.message;
     } finally { pending = false; render(); }
