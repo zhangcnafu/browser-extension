@@ -13,12 +13,15 @@ async function finishExport(id, state) {
   if (!['complete', 'interrupted'].includes(state)) return;
   const jobKey = JOB_PREFIX + id;
   const job = (await chrome.storage.local.get(jobKey))[jobKey];
-  if (!Array.isArray(job)) return;
+  if (!job) return;
+  const key = Array.isArray(job) ? KEY : job.key;
+  const batch = Array.isArray(job) ? job : job.urls;
+  if (!['selectedUrls', 'biliSelected'].includes(key) || !Array.isArray(batch)) return;
   if (state === 'complete') {
-    const current = (await chrome.storage.local.get(KEY))[KEY] || [];
-    const exported = new Set(job);
+    const current = (await chrome.storage.local.get(key))[key] || [];
+    const exported = new Set(batch);
     // Keep links selected after this export started.
-    await chrome.storage.local.set({ [KEY]: current.filter(url => !exported.has(url)) });
+    await chrome.storage.local.set({ [key]: current.filter(url => !exported.has(url)) });
   }
   await chrome.storage.local.remove(jobKey);
 }
@@ -38,24 +41,27 @@ function canonical(raw) {
 }
 
 async function handle(message) {
+  const bili = message.site === 'bilibili';
+  const KEY = bili ? 'biliSelected' : 'selectedUrls';
+  const normalize = bili ? raw => typeof raw === 'string' && /^BV[0-9A-Za-z]{10}$/.test(raw) ? raw : null : canonical;
   const stored = (await chrome.storage.local.get(KEY))[KEY];
-  const urls = [...new Set((Array.isArray(stored) ? stored : []).map(canonical).filter(Boolean))];
+  const urls = [...new Set((Array.isArray(stored) ? stored : []).map(normalize).filter(Boolean))];
   if (message.action === 'get') return { urls };
   if (message.action === 'toggle') {
-    const url = canonical(message.url);
+    const url = normalize(message.url);
     if (!url) throw new Error('无法识别作品链接');
     const index = urls.indexOf(url);
     if (index < 0) urls.push(url); else urls.splice(index, 1);
   } else if (message.action === 'selectMany') {
     for (const raw of Array.isArray(message.urls) ? message.urls : []) {
-      const url = canonical(raw);
+      const url = normalize(raw);
       if (url && !urls.includes(url)) urls.push(url);
     }
   } else if (message.action === 'clear') {
     urls.length = 0;
   } else if (message.action === 'export') {
     if (!urls.length) throw new Error('请先勾选作品');
-    const exportUrls = [
+    const exportUrls = bili ? urls.map(bv => message.format === 'links' ? `https://www.bilibili.com/video/${bv}/` : bv) : [
       ...urls.filter(url => url.startsWith('https://www.douyin.com/video/')),
       ...urls.filter(url => url.startsWith('https://www.douyin.com/note/'))
     ];
@@ -64,11 +70,11 @@ async function handle(message) {
     const stamp = `${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
     const downloadId = await chrome.downloads.download({
       url: 'data:text/plain;charset=utf-8,' + encodeURIComponent(exportUrls.join('\r\n') + '\r\n'),
-      filename: `douyin_urls_${stamp}.txt`,
+      filename: `${bili ? (message.format === 'links' ? 'bilibili_urls' : 'bilibili_bv') : 'douyin_urls'}_${stamp}.txt`,
       saveAs: true,
       conflictAction: 'uniquify'
     });
-    await chrome.storage.local.set({ [JOB_PREFIX + downloadId]: exportUrls });
+    await chrome.storage.local.set({ [JOB_PREFIX + downloadId]: { key: KEY, urls } });
     // A tiny TXT may finish before the pending job has been recorded.
     const [download] = await chrome.downloads.search({ id: downloadId });
     if (download) await finishExport(downloadId, download.state);
@@ -79,10 +85,12 @@ async function handle(message) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
-  if (sender.id !== chrome.runtime.id || !sender.tab?.url?.startsWith('https://www.douyin.com/')) return;
+  if (sender.id !== chrome.runtime.id) return;
+  const bili = sender.tab?.url?.startsWith('https://www.bilibili.com/list/');
+  if (!bili && !sender.tab?.url?.startsWith('https://www.douyin.com/')) return;
   if (!message || !['get','toggle','selectMany','clear','export'].includes(message.action)) return;
   // Serialize all tabs' writes to prevent rapid selections from overwriting each other.
-  const task = enqueue(() => handle(message));
+  const task = enqueue(() => handle({ ...message, site: bili ? 'bilibili' : 'douyin' }));
   task.then(result => respond({ ok: true, ...result }), error => respond({ ok: false, error: error.message }));
   return true;
 });

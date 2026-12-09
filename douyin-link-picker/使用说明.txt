@@ -1,4 +1,4 @@
-抖音作品 · 勾选导出链接 v1.2.1
+抖音作品 · 勾选导出链接 v1.3.0
 
 v1.1.3 导出顺序：视频 /video/ 链接全部在上面，图片 /note/ 链接全部在下面，各组内保留勾选顺序。仍然每行一个 URL，不添加分组标题或空行。
 
@@ -47,3 +47,5 @@ v1.1.1 修复真实侧栏卡片的数据在上层 React 组件属性中、而非
 
 Edge 官方本地加载说明：
 https://learn.microsoft.com/microsoft-edge/extensions-chromium/getting-started/extension-sideloading
+
+B站：支持收藏夹和个人主页「播放全部」的 www.bilibili.com/list/ 页面。勾选侧栏视频，或全选已加载条目；保存 BV 号或完整链接，每行一条。滚动侧栏加载更多后可继续选。B站与抖音记录分开保存。窗口可拖动、收起，保存成功取消本批勾选。更新后重新加载扩展并刷新B站网页。
